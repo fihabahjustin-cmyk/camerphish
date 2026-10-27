@@ -13,6 +13,10 @@ import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import joblib
+try:
+    from api import domain_intel
+except ImportError:
+    import domain_intel
 from flask import Flask, request, jsonify, render_template, send_from_directory
 from flask_cors import CORS
 from data.feature_extractor import (url_to_feature_vector,
@@ -45,7 +49,7 @@ def load_model():
         print("   → Lance d'abord : python models/train.py")
 
 # ── Analyse d'une URL ──
-def analyze_url(url: str) -> dict:
+def analyze_url(url: str, with_whois: bool = True) -> dict:
     """
     Analyse une URL et retourne :
       - score (0-100) : probabilité de phishing
@@ -74,6 +78,16 @@ def analyze_url(url: str) -> dict:
         score = _heuristic_score(features_dict)
         phishing_proba = score / 100
 
+    # Renseignement domaine (âge via RDAP) — dégradation silencieuse
+    model_score = score
+    domain_age = None
+    if with_whois:
+        _e = _tld_extractor(url)
+        domain_age = domain_intel.lookup(
+            _e.domain, _e.suffix,
+            skip=bool(features_dict.get("free_hosting")))
+        score = domain_intel.adjust_score(score, domain_age)
+
     # Niveau de risque
     if score >= 80:
         risk_level = "critical"
@@ -93,6 +107,7 @@ def analyze_url(url: str) -> dict:
 
     # Génération des raisons
     reasons = _generate_reasons(url, features_dict)
+    reasons = domain_intel.add_reason(reasons, domain_age)
 
     # Informations sur le domaine
     parsed     = urlparse(url)
@@ -117,6 +132,8 @@ def analyze_url(url: str) -> dict:
         "domain_info": domain_info,
         "recommendations": _get_recommendations(score, features_dict),
         "is_safe": score < 40,
+        "model_score": model_score,
+        "domain_age": domain_age,
     }
 
 
@@ -278,7 +295,7 @@ def batch_analyze():
     results = []
     for url in data["urls"][:20]:  # max 20 URLs par batch
         try:
-            results.append(analyze_url(url))
+            results.append(analyze_url(url, with_whois=False))
         except Exception as e:
             results.append({"url": url, "error": str(e)})
     return jsonify({"results": results, "count": len(results)})
