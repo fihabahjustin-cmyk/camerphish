@@ -13,6 +13,7 @@ import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import joblib
+import pandas as pd
 try:
     from api import domain_intel
 except ImportError:
@@ -70,7 +71,7 @@ def analyze_url(url: str, with_whois: bool = True) -> dict:
 
     # Prédiction ML
     if model is not None:
-        proba = model.predict_proba([feature_vector])[0]
+        proba = model.predict_proba(pd.DataFrame([feature_vector], columns=get_feature_names()))[0]
         phishing_proba = float(proba[1])
         score = int(phishing_proba * 100)
     else:
