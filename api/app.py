@@ -302,6 +302,14 @@ def batch_analyze():
     return jsonify({"results": results, "count": len(results)})
 
 
+# Signalement ANTIC (rapports + base SQLite)
+try:
+    from api import reports
+except ImportError:
+    import reports
+reports.init_app(app, analyze_url)
+
+
 if __name__ == "__main__":
     load_model()
     print("\n🌍 CamerPhish API démarrée sur http://localhost:5000")

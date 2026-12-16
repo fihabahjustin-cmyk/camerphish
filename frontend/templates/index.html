@@ -159,6 +159,28 @@ footer strong { color: var(--primary); }
   .info-grid { grid-template-columns: 1fr; }
   .result-header { flex-direction: column; text-align: center; }
 }
+
+/* SIGNALEMENT ANTIC */
+.report-section { padding: 20px 32px; border-bottom: 1px solid var(--border); background: #f8fbf8; }
+.report-section h4 { font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+.report-intro { font-size: 13px; color: var(--muted); margin-bottom: 14px; line-height: 1.5; }
+.report-section label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+.report-section select, .report-section textarea, .report-section input[type=text] {
+  width: 100%; padding: 10px 12px; border: 2px solid var(--border); border-radius: 8px;
+  font-size: 14px; font-family: inherit; background: white; }
+.report-section select:focus, .report-section textarea:focus, .report-section input:focus {
+  outline: none; border-color: var(--primary); }
+.btn-report { display: inline-block; margin-top: 14px; margin-right: 8px; padding: 10px 18px;
+  background: var(--primary); color: white; border: none; border-radius: 8px; font-size: 14px;
+  font-weight: 600; cursor: pointer; text-decoration: none; }
+.btn-report:hover { background: var(--primary-light); }
+.btn-report:disabled { background: #aaa; cursor: not-allowed; }
+.report-error { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: #fff0f0;
+  color: var(--red); font-size: 13px; }
+.report-ok { padding: 10px 12px; border-radius: 8px; background: #f0fff4; font-size: 14px; margin-bottom: 12px; }
+.report-text { background: #1e1e2e; color: #f8f8f2; padding: 14px 16px; border-radius: 8px;
+  font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; }
+.report-note { font-size: 12px; color: var(--muted); margin-top: 12px; line-height: 1.5; }
 </style>
 </head>
 <body>
@@ -255,6 +277,38 @@ footer strong { color: var(--primary); }
       <div id="recoList"></div>
     </div>
 
+    <!-- SIGNALEMENT ANTIC -->
+    <div class="report-section" id="reportSection">
+      <h4>📢 Signaler ce lien</h4>
+      <p class="report-intro">Aide à protéger d'autres Camerounais : génère un rapport structuré à transmettre à l'ANTIC.</p>
+      <div id="reportForm">
+        <label for="reportCategory">Type d'arnaque</label>
+        <select id="reportCategory">
+          <option value="mobile_money">Fraude Mobile Money (MTN MoMo, Orange Money...)</option>
+          <option value="banque">Faux site bancaire</option>
+          <option value="bourse_recrutement">Fausse bourse, faux recrutement ou faux concours</option>
+          <option value="administration">Usurpation d'un site administratif</option>
+          <option value="commerce">Fausse boutique ou arnaque e-commerce</option>
+          <option value="reseaux_sociaux">Arnaque via les réseaux sociaux</option>
+          <option value="autre">Autre</option>
+        </select>
+        <label for="reportDescription">Que s'est-il passé ? (facultatif)</label>
+        <textarea id="reportDescription" maxlength="1000" rows="3" placeholder="Ex : lien reçu par SMS prétendant venir de MTN..."></textarea>
+        <label for="reportContact">Ton contact (facultatif)</label>
+        <input type="text" id="reportContact" maxlength="120" placeholder="Email ou téléphone">
+        <button class="btn-report" id="reportBtn" onclick="submitReport()">Générer le signalement</button>
+        <div class="report-error" id="reportError" style="display:none;"></div>
+      </div>
+      <div id="reportDone" style="display:none;">
+        <div class="report-ok"><span id="reportSaved"></span> · Référence <strong id="reportRef"></strong></div>
+        <pre class="report-text" id="reportText"></pre>
+        <button class="btn-report" id="reportCopyBtn" onclick="copyReport()">📋 Copier</button>
+        <button class="btn-report" onclick="downloadReport()">⬇️ Télécharger (.txt)</button>
+        <a class="btn-report" id="reportMail" style="display:none;">✉️ Envoyer par email</a>
+        <p class="report-note">CamerPhish ne transmet pas automatiquement le signalement. Envoie ce rapport via les canaux officiels de l'ANTIC (antic.cm).</p>
+      </div>
+    </div>
+
     <!-- FEATURES TECHNIQUES -->
     <div class="features-section">
       <h4 onclick="toggleFeatures()">🔧 Détail technique (features ML) <span id="toggleArrow">▼</span></h4>
@@ -290,7 +344,7 @@ footer strong { color: var(--primary); }
 </footer>
 
 <script>
-const API = "http://localhost:5000/api";
+const API = "/api";
 
 function fillExample(url) {
   document.getElementById("urlInput").value = url;
@@ -325,6 +379,8 @@ async function analyzeURL() {
 }
 
 function displayResult(data) {
+  window.lastResult = data;
+  resetReport();
   const card    = document.getElementById("resultCard");
   const header  = document.getElementById("resultHeader");
   const icon    = document.getElementById("verdictIcon");
@@ -402,6 +458,112 @@ function displayResult(data) {
   // Afficher
   card.style.display = "block";
   card.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ── SIGNALEMENT ANTIC ──
+function guessCategory(url) {
+  const u = (url || "").toLowerCase();
+  const rules = [
+    ["mobile_money", ["momo", "mtn", "orange", "mobilemoney", "orangemoney"]],
+    ["banque", ["bank", "banque", "afriland", "bicec", "ecobank", "sgcib", "bgfi"]],
+    ["bourse_recrutement", ["bourse", "recrutement", "emploi", "concours", "scholarship"]],
+    ["administration", ["gov", "antic", "douane", "minfof", "minesup"]],
+    ["commerce", ["jumia", "shop", "promo", "soldes", "boutique"]]
+  ];
+  for (const [cat, words] of rules) {
+    if (words.some(w => u.includes(w))) return cat;
+  }
+  return "autre";
+}
+
+function resetReport() {
+  document.getElementById("reportForm").style.display = "block";
+  document.getElementById("reportDone").style.display = "none";
+  document.getElementById("reportError").style.display = "none";
+  document.getElementById("reportDescription").value = "";
+  document.getElementById("reportContact").value = "";
+  document.getElementById("reportBtn").disabled = false;
+  document.getElementById("reportCategory").value =
+    guessCategory(window.lastResult ? window.lastResult.url : "");
+}
+
+async function submitReport() {
+  if (!window.lastResult) return;
+  const btn = document.getElementById("reportBtn");
+  const err = document.getElementById("reportError");
+  err.style.display = "none";
+  btn.disabled = true;
+  btn.textContent = "Génération...";
+  try {
+    const res = await fetch(`${API}/report`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: window.lastResult.url,
+        category: document.getElementById("reportCategory").value,
+        description: document.getElementById("reportDescription").value,
+        contact: document.getElementById("reportContact").value
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Erreur du serveur.");
+
+    window.lastReport = data;
+    document.getElementById("reportRef").textContent = data.reference;
+    document.getElementById("reportSaved").textContent = data.saved
+      ? "✅ Signalement enregistré"
+      : "⚠️ Rapport généré (non enregistré sur le serveur)";
+    document.getElementById("reportText").textContent = data.report_text;
+
+    const mail = document.getElementById("reportMail");
+    if (data.antic_contact) {
+      mail.href = "mailto:" + data.antic_contact +
+        "?subject=" + encodeURIComponent("Signalement phishing " + data.reference) +
+        "&body=" + encodeURIComponent(data.report_text);
+      mail.style.display = "inline-block";
+    } else {
+      mail.style.display = "none";
+    }
+    document.getElementById("reportForm").style.display = "none";
+    document.getElementById("reportDone").style.display = "block";
+  } catch (e) {
+    err.textContent = (e instanceof TypeError)
+      ? "Impossible de contacter le serveur. Réessaie dans un instant."
+      : e.message;
+    err.style.display = "block";
+    btn.disabled = false;
+  } finally {
+    btn.textContent = "Générer le signalement";
+  }
+}
+
+async function copyReport() {
+  if (!window.lastReport) return;
+  const btn = document.getElementById("reportCopyBtn");
+  try {
+    await navigator.clipboard.writeText(window.lastReport.report_text);
+    btn.textContent = "✅ Copié";
+  } catch (e) {
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById("reportText"));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    btn.textContent = "Sélectionné : Ctrl+C";
+  }
+  setTimeout(() => { btn.textContent = "📋 Copier"; }, 2000);
+}
+
+function downloadReport() {
+  if (!window.lastReport) return;
+  const blob = new Blob([window.lastReport.report_text], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = window.lastReport.reference + ".txt";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 function toggleFeatures() {
